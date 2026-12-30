@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sổ tính điểm</title>
+<meta name="claude:search" content="Sổ tính điểm cho nhóm chơi bài ngoài đời, bằng tiếng Việt. Chọn người thắng từng ván, đổi qua lại 3 game (câu cá, nuôi heo, cào rùa), cho người nghỉ từng ván, rồi xem ai thắng thua bao nhiêu và ai trả ai cuối buổi. Nền đỏ, thẻ tên người chơi, con heo đất vàng. Card game score keeper, score tracker.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d0e11);--ink:light-dark(#33090f,#ffeceb);--mute:light-dark(#7a4a50,#d0a3a6);--line:light-dark(#f0d5d6,#4a2529);--card:light-dark(#fff,#33171b);--red:light-dark(#c81e2b,#8f1520);--deep:light-dark(#a01420,#6d0d17);--sun:#ffd23f;--up:light-dark(#08714a,#6fe0ad);--down:light-dark(#b3202c,#ff9d9d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,b.n{font-family:"Baloo 2","Be Vietnam Pro",sans-serif;line-height:1.1;margin:0}
+h1{font-size:32px;font-weight:800}h2{font-size:32px;font-weight:800}h3{font-size:22px}
+p{margin:0}.band{padding:24px max(16px,calc(50vw - 520px))}
+button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:12px}
+button{cursor:pointer;border:0;padding:8px 14px;font-weight:600;background:light-dark(#fbe6e6,#4a2529);color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+input,select{border:2px solid var(--line);background:var(--card);padding:6px 10px;width:100%}
+:focus-visible{outline:3px solid #2b7bff;outline-offset:2px}
+.sun{background:var(--sun);color:#33090f}.go{background:var(--red);color:#fff}
+.up{color:var(--up)}.down{color:var(--down)}.mute{color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sp{justify-content:space-between}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.play{background:var(--red);color:#fff;padding-bottom:0}
+.play .ghost{background:var(--deep);color:#fff}
+#tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-block:16px}
+#tabs button{background:var(--deep);color:#fff;padding:8px 4px;font:700 16px/1.15 "Baloo 2",sans-serif;min-height:52px}
+#tabs button[aria-pressed=true]{background:#fff;color:#a01420}
+#pig{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+#pig:empty{display:none}#pig svg{width:min(42%,230px);flex:none}
+#pig b.n{font-size:clamp(40px,11vw,68px);font-weight:800;color:var(--sun);display:block}
+.strip{background:var(--deep);border-radius:12px;padding:8px 14px;width:100%}
+#seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
+.seat{background:var(--card);color:var(--ink);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.seat .pick{background:none;color:inherit;text-align:left;padding:12px 14px 6px;border-radius:16px 16px 0 0;flex:1}
+.seat .nm{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seat .pt{display:block;font:800 30px/1.1 "Baloo 2",sans-serif}
+.seat.on{background:var(--sun);color:#33090f}.seat.on .up,.seat.on .down{color:inherit}
+.seat.off{background:var(--deep);color:#ffd9d9}.seat.off .pt{color:inherit}
+.seat .ctl{display:flex;align-items:center;gap:6px;padding:0 8px 8px}
+.seat .ctl button{padding:4px 10px;font-size:14px;background:light-dark(#fbe6e6,#4a2529)}
+.seat.on .ctl button{background:#f0b90b;color:#33090f}
+.seat.off .ctl button{background:#fff;color:#a01420}
+.seat .ctl output{flex:1;text-align:center;font-weight:700;white-space:nowrap}
+.seat .ctl:has(output){flex-wrap:wrap}.seat .ctl:has(output) button{min-width:44px}.seat output~button:last-child{flex:1 0 100%}
+.tag{display:block;font-size:13px;font-weight:600}
+#bar{position:sticky;bottom:0;background:var(--red);padding:14px 0 max(14px,env(safe-area-inset-bottom));margin-top:4px;z-index:2}
+#bar p{margin-bottom:8px;font-weight:600}
+#bar .acts{display:flex;gap:8px}#bar .acts button{flex:1;padding:8px 6px;min-height:58px;line-height:1.2}
+#bar small{display:block;font-size:14px;font-weight:600}
+</style>
+<section class="band play">
+  <div class="row sp"><div><h1>Sổ tính điểm</h1><p id="stat" role="status"></p></div>
+  <div class="row"><button class="ghost" data-a="people">Người chơi</button><button class="ghost" data-a="stakes">Mức tiền</button></div></div>
+  <div id="tabs" role="group" aria-label="Chọn game"></div>
+  <div id="pig"></div>
+  <div id="seats"></div>
+  <div id="bar"></div>
+</section>
+
+<style>
+#rank{display:grid;gap:14px;margin-block:16px}
+.rk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline}
+.rk b{font-size:18px}.rk .pt{font:800 26px/1 "Baloo 2",sans-serif}
+.trk{grid-column:1/-1;height:12px;border-radius:6px;background:light-dark(#fbe6e6,#33171b);position:relative}
+.trk i{position:absolute;top:0;bottom:0;border-radius:6px}
+.rk small{grid-column:1/-1;font-size:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:32px}
+.pay{list-style:none;margin:12px 0;padding:0}.pay li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.pay b{white-space:nowrap}
+</style>
+<section class="band two">
+  <div><h2>Thắng thua tới giờ</h2><div id="rank"></div></div>
+  <div><h2>Ai trả ai</h2><div id="settle"></div>
+  <div class="row"><button data-a="copy">Chép kết quả</button><button class="go" data-a="end">Kết thúc buổi chơi</button></div></div>
+</section>
+
+<style>
+.log{background:light-dark(#fff1cc,#2c1a10)}
+.log ol{list-style:none;margin:12px 0 0;padding:0}
+.log li{padding:12px 0;border-bottom:1px solid light-dark(#ecd692,#553a22);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.log li p:last-of-type{font-size:14px}
+.log button{background:light-dark(#ffe08a,#553a22)}
+dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);width:min(460px,calc(100vw - 24px));max-height:88vh;overflow:auto;padding:20px}
+dialog::backdrop{background:#33090fb0}
+dialog form,dialog .stk{display:grid;gap:12px}
+.pl{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+.fld{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px;align-items:center}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:12px;background:#33090f;color:#fff;border-radius:14px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;z-index:9;width:max-content;max-width:calc(100vw - 24px)}
+#toast[hidden]{display:none}
+</style>
+<section class="band log">
+  <div class="row sp"><h2>Các ván đã chơi</h2><button data-a="undo" id="undo">Hoàn tác ván cuối</button></div>
+  <ol id="hist"></ol><p id="more"></p>
+</section>
+<section class="band" id="pastsec"><h2>Các buổi trước</h2><ul class="pay" id="past"></ul></section>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"></dialog>
+
+<script>
+{
+const $=i=>document.getElementById(i), KEY='so-tinh-diem-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=n=>Math.abs(n).toLocaleString('vi-VN')+'k';
+const sg=n=>(n>0?'+':n<0?'−':'')+num(n), cl=n=>n>0?'up':n<0?'down':'';
+const clone=o=>JSON.parse(JSON.stringify(o));
+const fresh=()=>({at:0,next:7,start:0,game:'g1',players:['Châu','Su','Hương','Giao','Huy','Loan'].map((name,i)=>({id:'p'+(i+1),name,on:true})),
+  names:{g1:'Câu cá',pig:'Nuôi heo',rua:'Cào rùa'},
+  st:{g1:5,g1d:10,ante:10,pig:5,pigd:10,rua:10},ev:[],past:[]});
+/* dữ liệu lưu từ bản cũ còn 4 game */
+const fix=s=>{delete s.names.g4;if(s.names.g1==='Game 1')s.names.g1='Câu cá';if(s.game==='g4')s.game='g1';return s};
+const gname=k=>esc(S.names[k]||'Ván tự nhập');
+let S=fresh(), ui={w:null,hands:{},all:false}, F, db=null, ready=false, saveMsg='';
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.players)S=fix(s)}catch{}
+try{const u=JSON.parse(sessionStorage.getItem(KEY));if(u)ui={...ui,...u}}catch{}
+const bootAt=S.at;
+
+/* ---------- tính tiền: cộng lại từ danh sách ván ---------- */
+function fold(S){
+  const bal={},by={},rows=[];let pig=null;
+  for(const p of S.players){bal[p.id]=0;by[p.id]={g1:0,pig:0,rua:0,g4:0}}
+  for(const e of S.ev){
+    const d={};for(const id of e.in)d[id]=0;let note='';
+    if(e.t==='win')for(const id of e.in)d[id]=id===e.w?e.amt*(e.in.length-1):-e.amt;
+    else if(e.t==='open'){for(const id of e.in)d[id]=-e.amt;pig={in:e.in,sum:e.amt*e.in.length}}
+    else if(e.t==='pwin'){for(const id of e.in)d[id]=id===e.w?e.amt:-e.amt;pig.sum+=e.amt*(e.in.length-2);note='heo '+num(pig.sum)}
+    else if(e.t==='take'){d[e.w]=pig.sum;pig=null}
+    else if(e.t==='split'){const n=e.in.length,q=Math.floor(pig.sum/n);let r=pig.sum-q*n;
+      [...e.in].sort((a,b)=>bal[a]-bal[b]).forEach(id=>{const x=Math.min(1,r);r-=x;d[id]=q+x});pig=null}
+    else if(e.t==='rua'){let t=0;for(const id of e.in){t+=e.h[id];d[id]=-e.amt*e.h[id]}d[e.w]+=e.amt*t;note=t+' tụ, tổng '+num(t*e.amt)}
+    else if(e.t==='free'){let t=0;for(const id of e.in)if(id!==e.w){d[id]=-(e.l[id]||0);t+=e.l[id]||0}d[e.w]=t}
+    const g=GA(e);for(const id in d){bal[id]+=d[id];by[id][g]+=d[id]}
+    rows.push({d,note});
+  }
+  return{bal,by,rows,pig};
+}
+const GA=e=>({win:'g1',rua:'rua',free:'g4'})[e.t]||'pig';
+const nm=id=>esc(S.players.find(p=>p.id===id)?.name??'?');
+const act=()=>S.players.filter(p=>p.on).map(p=>p.id);
+const rounds=()=>S.ev.filter(e=>!['open','take','split'].includes(e.t)).length;
+/* người thiếu của con heo đang nuôi */
+const missing=()=>F.pig?F.pig.in.filter(id=>!S.players.find(p=>p.id===id).on):[];
+const table=()=>S.game==='pig'&&F.pig?F.pig.in:act();
+
+/* ---------- vẽ ---------- */
+const PIG=`<svg viewBox="0 0 240 180" role="img" aria-label="Con heo đất">
+<ellipse cx="118" cy="168" rx="86" ry="9" fill="#0003"/>
+<path d="M30 92c-20-4-22-26-8-28 11-1 12 14 2 13" fill="none" stroke="#f0a500" stroke-width="7" stroke-linecap="round"/>
+<path d="M62 132h26v32a4 4 0 0 1-4 4H66a4 4 0 0 1-4-4zM142 132h26v32a4 4 0 0 1-4 4h-18a4 4 0 0 1-4-4z" fill="#e08e00"/>
+<path d="M28 98c0-42 40-66 88-66 50 0 88 24 90 62 2 36-36 58-90 58S28 136 28 98z" fill="#ffd23f"/>
+<path d="M28 98c0 38 34 54 88 54s92-22 90-58c-8 26-44 40-92 40-44 0-74-10-86-36z" fill="#f5b51b"/>
+<path d="M146 40c2-20 16-30 34-28 2 18-2 32-14 42z" fill="#f0a500"/>
+<ellipse cx="205" cy="92" rx="15" ry="20" fill="#f0a500"/><circle cx="203" cy="85" r="3.500" fill="#6d0d17"/><circle cx="203" cy="98" r="3.500" fill="#6d0d17"/>
+<circle cx="172" cy="74" r="6" fill="#33090f"/><circle cx="174" cy="72" r="2" fill="#fff"/>
+<path d="M168 112c8 8 18 8 26 3" fill="none" stroke="#6d0d17" stroke-width="4" stroke-linecap="round"/>
+<path d="M92 41h38" stroke="#6d0d17" stroke-width="6" stroke-linecap="round"/>
+<circle cx="111" cy="19" r="15" fill="#fff1cc" stroke="#e08e00" stroke-width="4"/>
+<g fill="#d62836"><circle cx="86" cy="76" r="9"/><circle cx="102" cy="88" r="9"/><circle cx="96" cy="107" r="9"/><circle cx="76" cy="107" r="9"/><circle cx="70" cy="88" r="9"/></g><circle cx="86" cy="93" r="8" fill="#fff1cc"/>
+</svg>`;
+function render(){
+  F=fold(S);const g=S.game,tb=table(),miss=missing(),stop=g==='pig'&&miss.length;
+  if(!tb.includes(ui.w))ui.w=null;
+  $('stat').textContent=`${rounds()} ván${saveMsg?' · '+saveMsg:''}`;
+  $('tabs').innerHTML=Object.keys(S.names).map(k=>`<button id="t-${k}" data-a="game" data-v="${k}" aria-pressed="${k===g}">${esc(S.names[k])}</button>`).join('');
+  $('pig').innerHTML=g==='pig'
+    ?PIG+(F.pig?`<div><p>Heo đang giữ</p><b class="n">${num(F.pig.sum)}</b><p>${F.pig.in.length} người nuôi${stop?', đang tạm ngừng':''}</p></div>`
+      :`<div><p>Chưa nuôi heo</p><b class="n">0k</b><p>Mỗi người bỏ ${num(S.st.ante)}</p></div>`)
+    :F.pig?`<p class="strip">Heo vẫn để đó: <b>${num(F.pig.sum)}</b>${miss.length?`, chờ ${miss.map(nm).join(', ')} quay lại`:''}</p>`:'';
+  $('seats').innerHTML=S.players.map(p=>{
+    const inn=tb.includes(p.id)&&p.on,b=F.bal[p.id],on=ui.w===p.id&&inn&&!stop,can=inn&&!stop&&!(g==='pig'&&!F.pig);
+    let c='';
+    if(!p.on)c=`<button data-a="seat" data-v="${p.id}">Vào chơi lại</button>`;
+    else if(g==='rua'){const h=ui.hands[p.id]||1;c=`<button data-a="hand" data-v="${p.id}" data-d="-1" aria-label="Bớt tụ của ${esc(p.name)}" ${h<2?'disabled':''}>−</button><output>${h} tụ</output><button data-a="hand" data-v="${p.id}" data-d="1" aria-label="Thêm tụ cho ${esc(p.name)}">+</button>`}
+    const rest=p.on?`<button data-a="seat" data-v="${p.id}" aria-label="Cho ${esc(p.name)} nghỉ">Nghỉ</button>`:'';
+    return `<div class="seat ${on?'on':''} ${p.on?'':'off'}"><button class="pick" id="s-${p.id}" data-a="pick" data-v="${p.id}" aria-pressed="${on}" ${can?'':'disabled style="opacity:1"'}><span class="nm">${esc(p.name)}</span><span class="pt ${cl(b)}">${b?sg(b):'0k'}</span>${on?'<span class="tag">Người thắng</span>':!p.on?'<span class="tag">Đang nghỉ</span>':g==='pig'&&F.pig&&!inn?'<span class="tag">Không nuôi heo này</span>':''}</button><div class="ctl">${c}${rest}</div></div>`}).join('');
+  bar();summary();history();
+  try{sessionStorage.setItem(KEY,JSON.stringify(ui))}catch{}
+}
+function bar(){
+  const g=S.game,tb=table(),n=tb.length,w=ui.w,miss=missing(),st=S.st;
+  const btn=(a,t,sub,c='sun',dis=!w)=>`<button class="${c}" data-a="${a}" ${dis?'disabled':''}>${t}${sub?`<small>${sub}</small>`:''}</button>`;
+  let msg,acts='';
+  if(g==='pig'&&miss.length){msg=`Thiếu ${miss.map(nm).join(', ')} nên heo tạm ngừng.`;acts=btn('back',`Chơi ${esc(S.names.g1)} trong lúc chờ`,'','sun',false)+btn('splitask','Chia đều heo',num(F.pig.sum),'ghost',false)}
+  else if(n<2){msg='Cần ít nhất 2 người đang chơi.'}
+  else if(g==='pig'&&!F.pig){msg=`${n} người cùng nuôi. Nuôi rồi thì không đổi số người.`;acts=btn('open','Bắt đầu nuôi heo',`${n} × ${num(st.ante)} = ${num(n*st.ante)}`,'sun',false)}
+  else{
+    msg=w?`${nm(w)} thắng, ${n} người chơi`:'Bấm vào tên người thắng';
+    if(g==='g1')acts=btn('win1','Thắng',w&&'+'+num(st.g1*(n-1)))+btn('win2','Thắng đúp',w&&'+'+num(st.g1d*(n-1)));
+    if(g==='pig')acts=btn('pw1','Thắng',`+${num(st.pig)}, heo +${num(st.pig*(n-2))}`)+btn('pw2','Thắng đúp',`+${num(st.pigd)}, heo +${num(st.pigd*(n-2))}`)+btn('take','Hốt heo','+'+num(F.pig.sum),'ghost');
+    if(g==='rua'){const t=tb.reduce((a,i)=>a+(ui.hands[i]||1),0);msg=(w?nm(w)+' thắng':'Bấm vào tên người thắng')+`, ${n} người ${t} tụ`;acts=btn('rua','Lấy trọn '+num(t*st.rua),w&&`Lời ${num((t-(ui.hands[w]||1))*st.rua)} sau khi trừ tiền mình bỏ`)}
+  }
+  $('bar').innerHTML=`<p>${msg}</p><div class="acts">${acts}</div>`;
+}
+const ranked=()=>[...S.players].sort((a,b)=>F.bal[b.id]-F.bal[a.id]);
+function pays(){
+  const a=ranked().map(p=>({id:p.id,b:F.bal[p.id]})),out=[];let i=0,j=a.length-1;
+  while(i<j){if(a[i].b<=0||a[j].b>=0)break;const x=Math.min(a[i].b,-a[j].b);out.push([a[j].id,a[i].id,x]);a[i].b-=x;a[j].b+=x;if(!a[i].b)i++;if(!a[j].b)j--}
+  return out;
+}
+function summary(){
+  const r=ranked(),mx=Math.max(1,...r.map(p=>Math.abs(F.bal[p.id])));
+  $('rank').innerHTML=r.map(p=>{const b=F.bal[p.id],k=Math.abs(b)/mx*50;
+    const parts=Object.keys(F.by[p.id]).filter(g=>F.by[p.id][g]).map(g=>`${gname(g)} ${sg(F.by[p.id][g])}`).join(' · ');
+    return `<div class="rk"><b>${esc(p.name)}</b><span class="pt ${cl(b)}">${b?sg(b):'0k'}</span><div class="trk"><i style="left:${b<0?50-k:50}%;width:${k}%;background:var(--${b<0?'down':'up'})"></i></div>${parts?`<small class="mute">${parts}</small>`:''}</div>`}).join('');
+  const ps=pays();
+  $('settle').innerHTML=F.pig?`<p style="margin-block:12px">Heo còn ${num(F.pig.sum)} chưa ai hốt, nên chưa chốt được ai trả ai. Chơi tới khi có người hốt, hoặc chia đều cho ${F.pig.in.length} người nuôi.</p><p style="margin-bottom:12px"><button data-a="splitask">Chia đều heo</button></p>`
+    :ps.length?`<ul class="pay">${ps.map(([a,b,x])=>`<li><span>${nm(a)} trả ${nm(b)}</span><b>${num(x)}</b></li>`).join('')}</ul>`:'<p style="margin-block:12px">Chưa ai nợ ai.</p>';
+}
+function label(e){
+  const w=e.w&&nm(e.w);
+  return{win:`${w} thắng${e.dbl?' đúp':''}`,open:`Bắt đầu nuôi heo, mỗi người ${num(e.amt)}`,pwin:`${w} thắng${e.dbl?' đúp':''}`,take:`${w} hốt heo`,split:'Chia đều heo',rua:`${w} lấy trọn`,free:`${w} thắng`}[e.t];
+}
+function history(){
+  $('undo').disabled=!S.ev.length;
+  const L=S.ev.map((e,i)=>i).reverse(),show=ui.all?L:L.slice(0,12);
+  $('hist').innerHTML=show.map(i=>{const e=S.ev[i],r=F.rows[i],off=S.players.length-e.in.length;
+    return `<li><p><b>${label(e)}</b> <span class="mute">${gname(GA(e))}${r.note?', '+r.note:''}</span></p><button data-a="edit" data-v="${i}">Sửa</button><p style="grid-column:1/-1">${Object.entries(r.d).filter(x=>x[1]).map(([id,x])=>`<span style="white-space:nowrap">${nm(id)} <b class="${cl(x)}">${sg(x)}</b></span>`).join(' · ')}</p></li>`}).join('')||'<li><p>Chưa có ván nào. Chọn game, bấm tên người thắng rồi bấm Thắng.</p></li>';
+  $('more').innerHTML=!ui.all&&L.length>12?`<button data-a="all" style="margin-top:12px">Xem cả ${L.length} dòng</button>`:'';
+  $('pastsec').hidden=!S.past.length;
+  $('past').innerHTML=S.past.map((x,i)=>`<li><div><b>${new Date(x.at).toLocaleDateString('vi-VN')}</b>, ${x.n} ván<br>${x.res.map(r=>`${esc(r.name)} <b class="${cl(r.b)}">${r.b?sg(r.b):'0k'}</b>`).join(' · ')}</div></li>`).join('');
+}
+
+/* ---------- lưu ---------- */
+let busy=false,again=false,seen=false;
+function save(){
+  S.at=Math.max(Date.now(),S.at+1);
+  let ok=true;try{localStorage.setItem(KEY,JSON.stringify(S))}catch{ok=false}
+  if(!ready)saveMsg=ok?'đã lưu trên máy này':'chưa lưu được';
+  render();push();
+}
+async function push(){
+  if(!ready)return;if(busy){again=true;return}
+  busy=true;
+  try{await db.doc('book/main').set(clone(S));saveMsg='đã lưu'}catch{saveMsg='chỉ lưu trên máy này'}
+  busy=false;$('stat').textContent=`${rounds()} ván · ${saveMsg}`;
+  if(again){again=false;push()}
+}
+(async()=>{
+  try{db=await window.claude?.use?.('db')}catch{}
+  if(!db)return;
+  db.doc('book/main').onSnapshot(s=>{
+    if(s.metadata?.fromCache)return;
+    const d=s.exists?clone(s.data()):null,base=seen?S.at:bootAt;
+    const first=!seen;seen=ready=true;
+    if(d&&d.players&&d.at>base&&d.at!==S.at){S=fix(d);saveMsg='đã lưu';try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}render()}
+    else if(first&&S.at>(d?.at||0))push();
+  },()=>{ready=false;saveMsg='chỉ lưu trên máy này'});
+})();
+
+/* ---------- thao tác ---------- */
+let tt;
+function toast(t,undo){$('toast').innerHTML=`<span>${t}</span>${undo?'<button class="sun" data-a="undo">Hoàn tác</button>':'<span></span>'}`;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)}
+function add(e){S.ev.push(e);S.start=S.start||Date.now();ui.w=null;ui.hands={};save();toast(label(e),true)}
+const open=h=>{$('dlg').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()};
+const shut=()=>$('dlg').close();
+const used=id=>S.ev.some(e=>e.in.includes(id));
+function people(){open(`<div class="stk"><h3>Người chơi</h3><p class="mute">Người nghỉ vẫn giữ nguyên tiền. Ai đã có ván thì chỉ cho nghỉ, không xóa được.</p>
+${S.players.map(p=>`<div class="pl"><input id="n-${p.id}" data-name="${p.id}" value="${esc(p.name)}" maxlength="20" aria-label="Tên người chơi"><button data-a="seat2" data-v="${p.id}">${p.on?'Nghỉ':'Vào chơi'}</button><button data-a="del" data-v="${p.id}" ${used(p.id)||S.players.length<3?'disabled':''}>Xóa</button></div>`).join('')}
+<button data-a="addp">Thêm người</button><button class="go" data-a="shut">Xong</button></div>`)}
+function stakes(){const f=(k,t)=>`<label class="fld"><span>${t}</span><input id="k-${k}" data-st="${k}" type="number" inputmode="numeric" min="1" step="1" value="${S.st[k]}"></label>`;
+  open(`<div class="stk"><h3>Mức tiền (nghìn đồng)</h3><p class="mute">Mức mới chỉ áp dụng cho các ván sau.</p>${f('g1',gname('g1')+', thắng thường')}${f('g1d',gname('g1')+', thắng đúp')}${f('ante','Nuôi heo, tiền bỏ ban đầu')}${f('pig','Nuôi heo, thắng thường')}${f('pigd','Nuôi heo, thắng đúp')}${f('rua','Cào rùa, mỗi tụ')}
+<h3>Tên game</h3>${Object.keys(S.names).map(k=>`<input id="g-${k}" data-gn="${k}" value="${esc(S.names[k])}" maxlength="14" aria-label="Tên game">`).join('')}<button class="go" data-a="shut">Xong</button></div>`)}
+const lockDel=i=>{const e=S.ev[i],r=S.ev.slice(i+1);return e.t==='open'?r.some(x=>GA(x)==='pig'):['take','split'].includes(e.t)?r.some(x=>x.t==='open'):false};
+function edit(i){const e=S.ev[i],l=lockDel(i);
+  open(`<div class="stk"><h3>Sửa ván</h3><p>${gname(GA(e))}: ${label(e)}</p>
+${e.w&&e.t!=='free'?`<label>Người thắng<select id="e-w">${e.in.map(id=>`<option value="${id}" ${id===e.w?'selected':''}>${nm(id)}</option>`).join('')}</select></label>`:''}
+${e.t==='win'||e.t==='pwin'?`<label>Kiểu thắng<select id="e-d"><option value="">Thắng thường</option><option value="1" ${e.dbl?'selected':''}>Thắng đúp</option></select></label>`:''}
+${e.t==='free'?'<p class="mute">Nhập sai thì xóa ván này rồi ghi lại.</p>':''}${l?'<p class="mute">Không xóa được vì đã có ván nuôi heo phía sau dựa vào dòng này.</p>':''}
+<div class="row">${e.w&&e.t!=='free'?`<button class="go" data-a="esave" data-v="${i}">Lưu</button>`:''}<button data-a="edel" data-v="${i}" ${l?'disabled':''}>Xóa ván này</button><button data-a="shut">Đóng</button></div></div>`)}
+function text(){const L=[`Kết quả sau ${rounds()} ván`,...ranked().map(p=>`${p.name}: ${F.bal[p.id]?sg(F.bal[p.id]):'0k'}`)];
+  if(F.pig)L.push(`Heo còn ${num(F.pig.sum)}`);else{const n=id=>S.players.find(p=>p.id===id).name,ps=pays();if(ps.length)L.push('',...ps.map(([a,b,x])=>`${n(a)} trả ${n(b)} ${num(x)}`))}
+  return L.join('\n')}
+const seat=v=>{const p=S.players.find(p=>p.id===v);p.on=!p.on;save()};
+const A={
+  game:v=>{S.game=v;ui.w=null;save()},pick:v=>{ui.w=ui.w===v?null:v;render()},seat,
+  seat2:v=>{seat(v);people()},hand:(v,d)=>{ui.hands[v]=Math.max(1,(ui.hands[v]||1)+ +d);render()},
+  win1:()=>add({t:'win',in:act(),w:ui.w,dbl:false,amt:S.st.g1}),win2:()=>add({t:'win',in:act(),w:ui.w,dbl:true,amt:S.st.g1d}),
+  open:()=>add({t:'open',in:act(),amt:S.st.ante}),
+  pw1:()=>add({t:'pwin',in:F.pig.in,w:ui.w,dbl:false,amt:S.st.pig}),pw2:()=>add({t:'pwin',in:F.pig.in,w:ui.w,dbl:true,amt:S.st.pigd}),
+  take:()=>add({t:'take',in:F.pig.in,w:ui.w}),
+  splitask:()=>open(`<div class="stk"><h3>Chia đều ${num(F.pig.sum)}?</h3><p>Chia cho ${F.pig.in.map(nm).join(', ')}. Phần lẻ dưới 1k mỗi người thì dồn cho người đang thua nhiều nhất.</p><div class="row"><button class="go" data-a="split">Chia đều</button><button data-a="shut">Để nuôi tiếp</button></div></div>`),
+  split:()=>{shut();add({t:'split',in:F.pig.in})},
+  rua:()=>{const i=act(),h={};for(const x of i)h[x]=ui.hands[x]||1;add({t:'rua',in:i,w:ui.w,h,amt:S.st.rua})},
+  back:()=>A.game('g1'),undo:()=>{if(S.ev.length){S.ev.pop();save();toast('Đã hoàn tác')}},
+  people,stakes,shut,edit:v=>edit(+v),all:()=>{ui.all=true;render()},
+  addp:()=>{S.players.push({id:'p'+S.next,name:'Người '+S.next,on:true});const id='n-p'+S.next++;save();people();$(id).select()},
+  del:v=>{S.players=S.players.filter(p=>p.id!==v);save();people()},
+  esave:v=>{const e=S.ev[v];e.w=$('e-w').value;const d=$('e-d');if(d&&!!d.value!==!!e.dbl){e.dbl=!!d.value;const k=e.t==='win'?'g1':'pig';e.amt=S.st[e.dbl?k+'d':k]}shut();save()},
+  edel:v=>{S.ev.splice(+v,1);shut();save()},
+  copy:async()=>{try{await navigator.clipboard.writeText(text());toast('Đã chép, dán vào nhóm chat là xong')}catch{open(`<div class="stk"><h3>Kết quả</h3><pre style="user-select:all;white-space:pre-wrap;font:inherit;margin:0">${esc(text())}</pre><button data-a="shut">Đóng</button></div>`)}},
+  end:()=>open(!S.ev.length?'<div class="stk"><h3>Chưa có ván nào</h3><button data-a="shut">Đóng</button></div>':F.pig?`<div class="stk"><h3>Heo còn ${num(F.pig.sum)}</h3><p>Chia đều heo trước rồi mới chốt được buổi chơi.</p><div class="row"><button class="go" data-a="split">Chia đều heo</button><button data-a="shut">Chơi tiếp</button></div></div>`
+    :`<div class="stk"><h3>Kết thúc buổi chơi?</h3><p>Kết quả được cất vào Các buổi trước, rồi điểm mọi người về 0. Bước này không hoàn tác được.</p><div class="row"><button class="go" data-a="endok">Kết thúc</button><button data-a="shut">Chơi tiếp</button></div></div>`),
+  endok:()=>{S.past.unshift({at:S.start||Date.now(),n:rounds(),res:ranked().map(p=>({name:p.name,b:F.bal[p.id]}))});S.past=S.past.slice(0,60);S.ev=[];S.start=0;ui.w=null;ui.all=false;shut();save();toast('Đã cất kết quả buổi này')}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const id=b.id;A[b.dataset.a](b.dataset.v,b.dataset.d);if(id&&document.activeElement===document.body)$(id)?.focus({preventScroll:true})});
+document.addEventListener('change',e=>{const d=e.target.dataset,v=e.target.value.trim();
+  if(d.name){if(v)S.players.find(p=>p.id===d.name).name=v;else e.target.value=S.players.find(p=>p.id===d.name).name;save()}
+  else if(d.st){const n=Math.round(+v);if(n>0)S.st[d.st]=n;e.target.value=S.st[d.st];save()}
+  else if(d.gn){if(v)S.names[d.gn]=v;else e.target.value=S.names[d.gn];save()}});
+render();
+}
+</script>
+</body>
+</html>
