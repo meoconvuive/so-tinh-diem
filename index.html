@@ -42,6 +42,7 @@ input,select{border:2px solid var(--line);background:var(--card);padding:6px 10p
 .seat .nm{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seat .pt{display:block;font:800 30px/1.1 "Baloo 2",sans-serif}
 .seat.on{background:var(--sun);color:#33090f}.seat.on .up,.seat.on .down{color:inherit}
+.seat.den{outline:4px solid var(--sun);outline-offset:-4px}
 .seat.off{background:var(--deep);color:#ffd9d9}.seat.off .pt{color:inherit}
 .seat .ctl{display:flex;align-items:center;gap:6px;padding:0 8px 8px}
 .seat .ctl button{padding:4px 10px;font-size:14px;background:light-dark(#fbe6e6,#4a2529)}
@@ -88,6 +89,7 @@ input,select{border:2px solid var(--line);background:var(--card);padding:6px 10p
 .log li p:last-of-type{font-size:14px}
 .log button{background:light-dark(#ffe08a,#553a22)}
 dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);width:min(460px,calc(100vw - 24px));max-height:88vh;overflow:auto;padding:20px}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px}.chk input{width:22px;min-height:22px;accent-color:var(--red)}
 dialog::backdrop{background:#33090fb0}
 dialog form,dialog .stk{display:grid;gap:12px}
 .pl{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
@@ -116,24 +118,41 @@ const fresh=()=>({at:0,next:7,start:0,game:'g1',players:['Châu','Su','Hương',
 /* dữ liệu lưu từ bản cũ còn 4 game */
 const fix=s=>{delete s.names.g4;if(s.names.g1==='Game 1')s.names.g1='Câu cá';if(s.game==='g4')s.game='g1';return s};
 const gname=k=>esc(S.names[k]||'Ván tự nhập');
-let S=fresh(), ui={w:null,hands:{},all:false}, F, db=null, ready=false, saveMsg='';
+let S=fresh(), ui={ws:[],w:null,den:null,hands:{},all:false}, F, db=null, ready=false, saveMsg='';
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.players)S=fix(s)}catch{}
 try{const u=JSON.parse(sessionStorage.getItem(KEY));if(u)ui={...ui,...u}}catch{}
 const bootAt=S.at;
 
 /* ---------- tính tiền: cộng lại từ danh sách ván ---------- */
+/* hốt heo có người đền: người thắng lấy cả heo + phần dôi của ván đúp (x mỗi người thua),
+   người đền trả phần dôi đó, và trả mỗi người thua còn lại một phần heo (heo chia đều cho số người thua, tính cả người đền) */
+function takeDen(pig,w,p,x){
+  const d={},n=pig.in.length,ex=x*(n-1),q=Math.round(pig.sum/(n-1));for(const id of pig.in)d[id]=0;
+  d[w]=pig.sum+ex;d[p]=-ex;
+  for(const id of pig.in)if(id!==p&&id!==w){d[id]=q;d[p]-=q}
+  return d;
+}
 function fold(S){
   const bal={},by={},rows=[];let pig=null;
   for(const p of S.players){bal[p.id]=0;by[p.id]={g1:0,pig:0,rua:0,g4:0}}
   for(const e of S.ev){
     const d={};for(const id of e.in)d[id]=0;let note='';
-    if(e.t==='win')for(const id of e.in)d[id]=id===e.w?e.amt*(e.in.length-1):-e.amt;
+    if(e.t==='win'&&e.p){d[e.w]=e.amt*(e.in.length-1);d[e.p]=-d[e.w]}
+    else if(e.t==='win')for(const id of e.in)d[id]=id===e.w?e.amt*(e.in.length-1):-e.amt;
     else if(e.t==='open'){for(const id of e.in)d[id]=-e.amt;pig={in:e.in,sum:e.amt*e.in.length}}
-    else if(e.t==='pwin'){for(const id of e.in)d[id]=id===e.w?e.amt:-e.amt;pig.sum+=e.amt*(e.in.length-2);note='heo '+num(pig.sum)}
-    else if(e.t==='take'){d[e.w]=pig.sum;pig=null}
+    /* thắng đúp: heo chỉ ăn bằng ván thường (e.b mỗi người), phần còn lại người thắng ăn; ván ghi trước luật này không có e.b */
+    else if(e.t==='pwin'){const n=e.in.length,h=(e.b||e.amt)*(n-2);for(const id of e.in)d[id]=id===e.w?e.amt*(n-1)-h:e.p?(id===e.p?-e.amt*(e.in.length-1):0):-e.amt;pig.sum+=h;note='heo '+num(pig.sum)}
+    else if(e.t==='take'){
+      if(e.p&&e.x!=null){Object.assign(d,takeDen(pig,e.w,e.p,e.x));note='heo '+num(pig.sum);pig=null}
+      else if(e.p){/* ván ghi theo luật đền cũ: người đền bỏ lại heo, heo nuôi tiếp */
+        d[e.w]=pig.sum;d[e.p]=-pig.sum;note='heo vẫn còn '+num(pig.sum)}
+      else{d[e.w]=pig.sum;pig=null}}
     else if(e.t==='split'){const n=e.in.length,q=Math.floor(pig.sum/n);let r=pig.sum-q*n;
       [...e.in].sort((a,b)=>bal[a]-bal[b]).forEach(id=>{const x=Math.min(1,r);r-=x;d[id]=q+x});pig=null}
-    else if(e.t==='rua'){let t=0;for(const id of e.in){t+=e.h[id];d[id]=-e.amt*e.h[id]}d[e.w]+=e.amt*t;note=t+' tụ, tổng '+num(t*e.amt)}
+    else if(e.t==='rua'){let t=0;for(const id of e.in){t+=e.h[id];d[id]=-e.amt*e.h[id]}
+      /* hòa: chia đều cho những người thắng, 1k lẻ dồn cho người đang thua nhiều hơn */
+      const W=e.ws||[e.w],q=Math.floor(e.amt*t/W.length);let r=e.amt*t-q*W.length;
+      [...W].sort((a,b)=>bal[a]-bal[b]).forEach(id=>{const x=Math.min(1,r);r-=x;d[id]+=q+x});note=t+' tụ, tổng '+num(t*e.amt)}
     else if(e.t==='free'){let t=0;for(const id of e.in)if(id!==e.w){d[id]=-(e.l[id]||0);t+=e.l[id]||0}d[e.w]=t}
     const g=GA(e);for(const id in d){bal[id]+=d[id];by[id][g]+=d[id]}
     rows.push({d,note});
@@ -143,7 +162,7 @@ function fold(S){
 const GA=e=>({win:'g1',rua:'rua',free:'g4'})[e.t]||'pig';
 const nm=id=>esc(S.players.find(p=>p.id===id)?.name??'?');
 const act=()=>S.players.filter(p=>p.on).map(p=>p.id);
-const rounds=()=>S.ev.filter(e=>!['open','take','split'].includes(e.t)).length;
+const rounds=()=>S.ev.filter(e=>!['open','split'].includes(e.t)).length;
 /* người thiếu của con heo đang nuôi */
 const missing=()=>F.pig?F.pig.in.filter(id=>!S.players.find(p=>p.id===id).on):[];
 const table=()=>S.game==='pig'&&F.pig?F.pig.in:act();
@@ -165,7 +184,9 @@ const PIG=`<svg viewBox="0 0 240 180" role="img" aria-label="Con heo đất">
 </svg>`;
 function render(){
   F=fold(S);const g=S.game,tb=table(),miss=missing(),stop=g==='pig'&&miss.length;
+  if(g==='rua'){ui.ws=ui.ws.filter(id=>tb.includes(id));ui.w=ui.ws[0]||null}else ui.ws=[];
   if(!tb.includes(ui.w))ui.w=null;
+  if(!ui.w||ui.den===ui.w||g==='rua'||!tb.includes(ui.den))ui.den=null;
   $('stat').textContent=`${rounds()} ván${saveMsg?' · '+saveMsg:''}`;
   $('tabs').innerHTML=Object.keys(S.names).map(k=>`<button id="t-${k}" data-a="game" data-v="${k}" aria-pressed="${k===g}">${esc(S.names[k])}</button>`).join('');
   $('pig').innerHTML=g==='pig'
@@ -173,15 +194,17 @@ function render(){
       :`<div><p>Chưa nuôi heo</p><b class="n">0</b><p>Mỗi người bỏ ${num(S.st.ante)}</p></div>`)
     :F.pig?`<p class="strip">Heo vẫn để đó: <b>${num(F.pig.sum)}</b>${miss.length?`, chờ ${miss.map(nm).join(', ')} quay lại`:''}</p>`:'';
   $('seats').innerHTML=S.players.map(p=>{
-    const inn=tb.includes(p.id)&&p.on,b=F.bal[p.id],on=ui.w===p.id&&inn&&!stop,can=inn&&!stop&&!(g==='pig'&&!F.pig);
+    const inn=tb.includes(p.id)&&p.on,b=F.bal[p.id],on=(g==='rua'?ui.ws.includes(p.id):ui.w===p.id)&&inn&&!stop,can=inn&&!stop&&!(g==='pig'&&!F.pig);
     let c='';
     if(!p.on)c=`<button data-a="seat" data-v="${p.id}">Vào chơi lại</button>`;
     else if(g==='rua'){const h=ui.hands[p.id]||1;c=`<button data-a="hand" data-v="${p.id}" data-d="-1" aria-label="Bớt tụ của ${esc(p.name)}" ${h<2?'disabled':''}>−</button><output>${h} tụ</output><button data-a="hand" data-v="${p.id}" data-d="1" aria-label="Thêm tụ cho ${esc(p.name)}">+</button>`}
+    else if(ui.w&&!on&&can)c=`<button data-a="den" data-v="${p.id}" aria-pressed="${ui.den===p.id}" aria-label="${esc(p.name)} đền">${ui.den===p.id?'Bỏ đền':'Đền'}</button>`;
     const rest=p.on?`<button data-a="seat" data-v="${p.id}" aria-label="Cho ${esc(p.name)} nghỉ">Nghỉ</button>`:'';
-    return `<div class="seat ${on?'on':''} ${p.on?'':'off'}"><button class="pick" id="s-${p.id}" data-a="pick" data-v="${p.id}" aria-pressed="${on}" ${can?'':'disabled style="opacity:1"'}><span class="nm">${esc(p.name)}</span><span class="pt ${cl(b)}">${b?sg(b):'0'}</span>${on?'<span class="tag">Người thắng</span>':!p.on?'<span class="tag">Đang nghỉ</span>':g==='pig'&&F.pig&&!inn?'<span class="tag">Không nuôi heo này</span>':''}</button><div class="ctl">${c}${rest}</div></div>`}).join('');
+    return `<div class="seat ${on?'on':''} ${ui.den===p.id?'den':''} ${p.on?'':'off'}"><button class="pick" id="s-${p.id}" data-a="pick" data-v="${p.id}" aria-pressed="${on}" ${can?'':'disabled style="opacity:1"'}><span class="nm">${esc(p.name)}</span><span class="pt ${cl(b)}">${b?sg(b):'0'}</span>${on?'<span class="tag">Người thắng</span>':ui.den===p.id?'<span class="tag">Đền cho cả nhóm</span>':!p.on?'<span class="tag">Đang nghỉ</span>':g==='pig'&&F.pig&&!inn?'<span class="tag">Không nuôi heo này</span>':''}</button><div class="ctl">${c}${rest}</div></div>`}).join('');
   bar();summary();history();
   try{sessionStorage.setItem(KEY,JSON.stringify(ui))}catch{}
 }
+const extra=()=>Math.max(0,S.st.pigd-S.st.pig);
 function bar(){
   const g=S.game,tb=table(),n=tb.length,w=ui.w,miss=missing(),st=S.st;
   const btn=(a,t,sub,c='sun',dis=!w)=>`<button class="${c}" data-a="${a}" ${dis?'disabled':''}>${t}${sub?`<small>${sub}</small>`:''}</button>`;
@@ -190,10 +213,12 @@ function bar(){
   else if(n<2){msg='Cần ít nhất 2 người đang chơi.'}
   else if(g==='pig'&&!F.pig){msg=`${n} người cùng nuôi. Nuôi rồi thì không đổi số người.`;acts=btn('open','Bắt đầu nuôi heo',`${n} × ${num(st.ante)} = ${num(n*st.ante)}`,'sun',false)}
   else{
-    msg=w?`${nm(w)} thắng, ${n} người chơi`:'Bấm vào tên người thắng';
-    if(g==='g1')acts=btn('win1','Thắng',w&&'+'+num(st.g1*(n-1)))+btn('win2','Thắng đúp',w&&'+'+num(st.g1d*(n-1)));
-    if(g==='pig')acts=btn('pw1','Thắng',`+${num(st.pig)}, heo +${num(st.pig*(n-2))}`)+btn('pw2','Thắng đúp',`+${num(st.pigd)}, heo +${num(st.pigd*(n-2))}`)+btn('take','Hốt heo','+'+num(F.pig.sum),'ghost');
-    if(g==='rua'){const t=tb.reduce((a,i)=>a+(ui.hands[i]||1),0);msg=(w?nm(w)+' thắng':'Bấm vào tên người thắng')+`, ${n} người ${t} tụ`;acts=btn('rua','Lấy trọn '+num(t*st.rua),w&&`Lời ${num((t-(ui.hands[w]||1))*st.rua)} sau khi trừ tiền mình bỏ`)}
+    const dn=ui.den,dt=x=>dn?`, ${nm(dn)} −${num(x)}`:'';
+    msg=w?`${nm(w)} thắng, ${dn?nm(dn)+' đền':n+' người chơi. Ai đi sai thì bấm Đền.'}`:'Bấm vào tên người thắng';
+    if(g==='g1')acts=(dn?'':btn('win1','Thắng',w&&'+'+num(st.g1*(n-1))+dt(st.g1*(n-1))))+btn('win2','Thắng đúp',w&&'+'+num(st.g1d*(n-1))+dt(st.g1d*(n-1)));
+    const tk=g==='pig'&&dn&&takeDen(F.pig,w,dn,extra());
+    if(g==='pig')acts=(dn?'':btn('pw1','Thắng',`+${num(st.pig)}, heo +${num(st.pig*(n-2))}`))+btn('pw2','Thắng đúp',`+${num(st.pigd*(n-1)-st.pig*(n-2))}, heo +${num(st.pig*(n-2))}${dt(st.pigd*(n-1))}`)+btn('take','Hốt heo',tk?`+${num(tk[w])}, ${nm(dn)} −${num(tk[dn])}`:'+'+num(F.pig.sum),'ghost');
+    if(g==='rua'){const t=tb.reduce((a,i)=>a+(ui.hands[i]||1),0);const k=ui.ws.length;msg=(k?ui.ws.map(nm).join(', ')+(k>1?' hòa':' thắng'):'Bấm vào tên người thắng')+`, ${n} người ${t} tụ.${k===1?' Hòa thì bấm thêm tên người thắng.':''}`;acts=k>1?btn('rua',`Chia ${num(t*st.rua)} cho ${k} người`,`${t*st.rua%k?'Mỗi người khoảng':'Mỗi người'} ${num(Math.floor(t*st.rua/k))}`):btn('rua','Lấy trọn '+num(t*st.rua),w&&`Lời ${num((t-(ui.hands[w]||1))*st.rua)} sau khi trừ tiền mình bỏ`)}
   }
   $('bar').innerHTML=`<p>${msg}</p><div class="acts">${acts}</div>`;
 }
@@ -213,8 +238,8 @@ function summary(){
     :ps.length?`<ul class="pay">${ps.map(([a,b,x])=>`<li><span>${nm(a)} trả ${nm(b)}</span><b>${num(x)}</b></li>`).join('')}</ul>`:'<p style="margin-block:12px">Chưa ai nợ ai.</p>';
 }
 function label(e){
-  const w=e.w&&nm(e.w);
-  return{win:`${w} thắng${e.dbl?' đúp':''}`,open:`Bắt đầu nuôi heo, mỗi người ${num(e.amt)}`,pwin:`${w} thắng${e.dbl?' đúp':''}`,take:`${w} hốt heo`,split:'Chia đều heo',rua:`${w} lấy trọn`,free:`${w} thắng`}[e.t];
+  const w=e.w&&nm(e.w),q=e.p?`, ${nm(e.p)} đền`:'';
+  return{win:`${w} thắng${e.dbl?' đúp':''}${q}`,open:`Bắt đầu nuôi heo, mỗi người ${num(e.amt)}`,pwin:`${w} thắng${e.dbl?' đúp':''}${q}`,take:`${w} hốt heo${q}`,split:'Chia đều heo',rua:e.ws?`${e.ws.map(nm).join(', ')} hòa, chia ${e.ws.length}`:`${w} lấy trọn`,free:`${w} thắng`}[e.t];
 }
 function history(){
   $('undo').disabled=!S.ev.length;
@@ -256,7 +281,7 @@ async function push(){
 /* ---------- thao tác ---------- */
 let tt;
 function toast(t,undo){$('toast').innerHTML=`<span>${t}</span>${undo?'<button class="sun" data-a="undo">Hoàn tác</button>':'<span></span>'}`;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)}
-function add(e){S.ev.push(e);S.start=S.start||Date.now();ui.w=null;ui.hands={};save();toast(label(e),true)}
+function add(e){if(ui.den&&['win','pwin','take'].includes(e.t)){e.p=ui.den;if(e.t==='take')e.x=extra()}ui.den=null;S.ev.push(e);S.start=S.start||Date.now();ui.w=null;ui.ws=[];ui.hands={};save();toast(label(e),true)}
 const open=h=>{$('dlg').innerHTML=h;if(!$('dlg').open)$('dlg').showModal()};
 const shut=()=>$('dlg').close();
 const used=id=>S.ev.some(e=>e.in.includes(id));
@@ -264,13 +289,16 @@ function people(){open(`<div class="stk"><h3>Người chơi</h3><p class="mute">
 ${S.players.map(p=>`<div class="pl"><input id="n-${p.id}" data-name="${p.id}" value="${esc(p.name)}" maxlength="20" aria-label="Tên người chơi"><button data-a="seat2" data-v="${p.id}">${p.on?'Nghỉ':'Vào chơi'}</button><button data-a="del" data-v="${p.id}" ${used(p.id)||S.players.length<3?'disabled':''}>Xóa</button></div>`).join('')}
 <button data-a="addp">Thêm người</button><button class="go" data-a="shut">Xong</button></div>`)}
 function stakes(){const f=(k,t)=>`<label class="fld"><span>${t}</span><input id="k-${k}" data-st="${k}" type="number" inputmode="numeric" min="1" step="1" value="${S.st[k]}"></label>`;
-  open(`<div class="stk"><h3>Mức tiền (nghìn đồng)</h3><p class="mute">Mức mới chỉ áp dụng cho các ván sau.</p>${f('g1',gname('g1')+', thắng thường')}${f('g1d',gname('g1')+', thắng đúp')}${f('ante','Nuôi heo, tiền bỏ ban đầu')}${f('pig','Nuôi heo, thắng thường')}${f('pigd','Nuôi heo, thắng đúp')}${f('rua','Cào rùa, mỗi tụ')}
+  open(`<div class="stk"><h3>Mức tiền (nghìn đồng)</h3><p class="mute">Mức mới chỉ áp dụng cho các ván sau.</p>${f('g1',gname('g1')+', thắng thường')}${f('g1d',gname('g1')+', thắng đúp')}${f('ante','Nuôi heo, tiền bỏ ban đầu')}${f('pig','Nuôi heo, thắng thường')}${f('pigd','Nuôi heo, thắng đúp (mỗi người thua bỏ ra)')}${f('rua','Cào rùa, mỗi tụ')}
 <h3>Tên game</h3>${Object.keys(S.names).map(k=>`<input id="g-${k}" data-gn="${k}" value="${esc(S.names[k])}" maxlength="14" aria-label="Tên game">`).join('')}<button class="go" data-a="shut">Xong</button></div>`)}
+/* ván hốt theo luật đền cũ mà heo còn nuôi tiếp phía sau thì phải giữ người đền */
+const lockPay=i=>S.ev[i].t==='take'&&S.ev[i].p&&S.ev[i].x==null&&S.ev.slice(i+1).some(x=>GA(x)==='pig');
 const lockDel=i=>{const e=S.ev[i],r=S.ev.slice(i+1);return e.t==='open'?r.some(x=>GA(x)==='pig'):['take','split'].includes(e.t)?r.some(x=>x.t==='open'):false};
 function edit(i){const e=S.ev[i],l=lockDel(i);
   open(`<div class="stk"><h3>Sửa ván</h3><p>${gname(GA(e))}: ${label(e)}</p>
-${e.w&&e.t!=='free'?`<label>Người thắng<select id="e-w">${e.in.map(id=>`<option value="${id}" ${id===e.w?'selected':''}>${nm(id)}</option>`).join('')}</select></label>`:''}
+${e.t==='rua'?`<p>Người thắng (hòa thì chọn nhiều người)</p>${e.in.map(id=>`<label class="chk"><input type="checkbox" name="e-ws" value="${id}" ${(e.ws||[e.w]).includes(id)?'checked':''}>${nm(id)}</label>`).join('')}<p id="e-m" class="down" role="alert"></p>`:e.w&&e.t!=='free'?`<label>Người thắng<select id="e-w">${e.in.map(id=>`<option value="${id}" ${id===e.w?'selected':''}>${nm(id)}</option>`).join('')}</select></label>`:''}
 ${e.t==='win'||e.t==='pwin'?`<label>Kiểu thắng<select id="e-d"><option value="">Thắng thường</option><option value="1" ${e.dbl?'selected':''}>Thắng đúp</option></select></label>`:''}
+${['win','pwin','take'].includes(e.t)?`<label>Người đền<select id="e-p">${lockPay(i)?'':'<option value="">Không ai đền</option>'}${e.in.map(id=>`<option value="${id}" ${id===e.p?'selected':''}>${nm(id)}</option>`).join('')}</select></label>${e.t!=='take'?'<p class="mute">Có người đền thì tính bằng thắng đúp.</p>':''}<p id="e-m" class="down" role="alert"></p>`:''}
 ${e.t==='free'?'<p class="mute">Nhập sai thì xóa ván này rồi ghi lại.</p>':''}${l?'<p class="mute">Không xóa được vì đã có ván nuôi heo phía sau dựa vào dòng này.</p>':''}
 <div class="row">${e.w&&e.t!=='free'?`<button class="go" data-a="esave" data-v="${i}">Lưu</button>`:''}<button data-a="edel" data-v="${i}" ${l?'disabled':''}>Xóa ván này</button><button data-a="shut">Đóng</button></div></div>`)}
 function text(){const L=[`Kết quả sau ${rounds()} ván`,...ranked().map(p=>`${p.name}: ${F.bal[p.id]?sg(F.bal[p.id]):'0'}`)];
@@ -278,20 +306,24 @@ function text(){const L=[`Kết quả sau ${rounds()} ván`,...ranked().map(p=>`
   return L.join('\n')}
 const seat=v=>{const p=S.players.find(p=>p.id===v);p.on=!p.on;save()};
 const A={
-  game:v=>{S.game=v;ui.w=null;save()},pick:v=>{ui.w=ui.w===v?null:v;render()},seat,
+  den:v=>{ui.den=ui.den===v?null:v;render()},
+  game:v=>{ui.den=null;S.game=v;ui.w=null;ui.ws=[];save()},pick:v=>{if(S.game==='rua'){ui.ws=ui.ws.includes(v)?ui.ws.filter(x=>x!==v):[...ui.ws,v];return render()}ui.w=ui.w===v?null:v;render()},seat,
   seat2:v=>{seat(v);people()},hand:(v,d)=>{ui.hands[v]=Math.max(1,(ui.hands[v]||1)+ +d);render()},
   win1:()=>add({t:'win',in:act(),w:ui.w,dbl:false,amt:S.st.g1}),win2:()=>add({t:'win',in:act(),w:ui.w,dbl:true,amt:S.st.g1d}),
   open:()=>add({t:'open',in:act(),amt:S.st.ante}),
-  pw1:()=>add({t:'pwin',in:F.pig.in,w:ui.w,dbl:false,amt:S.st.pig}),pw2:()=>add({t:'pwin',in:F.pig.in,w:ui.w,dbl:true,amt:S.st.pigd}),
+  pw1:()=>add({t:'pwin',in:F.pig.in,w:ui.w,dbl:false,amt:S.st.pig}),pw2:()=>add({t:'pwin',in:F.pig.in,w:ui.w,dbl:true,amt:S.st.pigd,b:S.st.pig}),
   take:()=>add({t:'take',in:F.pig.in,w:ui.w}),
   splitask:()=>open(`<div class="stk"><h3>Chia đều ${num(F.pig.sum)}?</h3><p>Chia cho ${F.pig.in.map(nm).join(', ')}. Phần lẻ dưới 1 mỗi người thì dồn cho người đang thua nhiều nhất.</p><div class="row"><button class="go" data-a="split">Chia đều</button><button data-a="shut">Để nuôi tiếp</button></div></div>`),
   split:()=>{shut();add({t:'split',in:F.pig.in})},
-  rua:()=>{const i=act(),h={};for(const x of i)h[x]=ui.hands[x]||1;add({t:'rua',in:i,w:ui.w,h,amt:S.st.rua})},
+  rua:()=>{const i=act(),h={};for(const x of i)h[x]=ui.hands[x]||1;const e={t:'rua',in:i,w:ui.w,h,amt:S.st.rua};if(ui.ws.length>1)e.ws=[...ui.ws];add(e)},
   back:()=>A.game('g1'),undo:()=>{if(S.ev.length){S.ev.pop();save();toast('Đã hoàn tác')}},
   people,stakes,shut,edit:v=>edit(+v),all:()=>{ui.all=true;render()},
   addp:()=>{S.players.push({id:'p'+S.next,name:'Người '+S.next,on:true});const id='n-p'+S.next++;save();people();$(id).select()},
   del:v=>{S.players=S.players.filter(p=>p.id!==v);save();people()},
-  esave:v=>{const e=S.ev[v];e.w=$('e-w').value;const d=$('e-d');if(d&&!!d.value!==!!e.dbl){e.dbl=!!d.value;const k=e.t==='win'?'g1':'pig';e.amt=S.st[e.dbl?k+'d':k]}shut();save()},
+  esave:v=>{if(S.ev[v].t==='rua'){const W=[...document.querySelectorAll('[name=e-ws]:checked')].map(x=>x.value),e=S.ev[v];if(!W.length){$('e-m').textContent='Chọn ít nhất 1 người thắng.';return}
+      e.w=W[0];if(W.length>1)e.ws=W;else delete e.ws;shut();return save()}
+    const e=S.ev[v],q=$('e-p'),lk=lockPay(+v);if(q&&q.value===$('e-w').value){$('e-m').textContent='Người đền phải khác người thắng.';return}
+    e.w=$('e-w').value;if(q){if(q.value)e.p=q.value;else delete e.p}const d=$('e-d');if(d&&!!d.value!==!!e.dbl){e.dbl=!!d.value;const k=e.t==='win'?'g1':'pig';e.amt=S.st[e.dbl?k+'d':k]}if(e.t!=='take'&&e.p&&!e.dbl){e.dbl=true;e.amt=S.st[e.t==='win'?'g1d':'pigd']}if(e.t==='take'){if(!e.p)delete e.x;else if(!lk&&e.x==null)e.x=extra()}if(e.t==='pwin'){if(e.dbl)e.b=S.st.pig;else delete e.b}shut();save()},
   edel:v=>{S.ev.splice(+v,1);shut();save()},
   copy:async()=>{try{await navigator.clipboard.writeText(text());toast('Đã chép, dán vào nhóm chat là xong')}catch{open(`<div class="stk"><h3>Kết quả</h3><pre style="user-select:all;white-space:pre-wrap;font:inherit;margin:0">${esc(text())}</pre><button data-a="shut">Đóng</button></div>`)}},
   end:()=>open(!S.ev.length?'<div class="stk"><h3>Chưa có ván nào</h3><button data-a="shut">Đóng</button></div>':F.pig?`<div class="stk"><h3>Heo còn ${num(F.pig.sum)}</h3><p>Chia đều heo trước rồi mới chốt được buổi chơi.</p><div class="row"><button class="go" data-a="split">Chia đều heo</button><button data-a="shut">Chơi tiếp</button></div></div>`
